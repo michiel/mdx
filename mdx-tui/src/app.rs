@@ -754,7 +754,6 @@ impl App {
         policy: crate::scroll_math::ScrollPolicy,
     ) {
         let (bounds_lo, bounds_hi) = self.rendered_content_bounds();
-        let line_count = self.doc.line_count();
         let visible_height = self
             .layout_context
             .focused_viewport(pane)
@@ -794,7 +793,6 @@ impl App {
             visible_height,
             bounds_lo,
             bounds_hi,
-            line_count,
             policy,
         );
         p.view.set_scroll_line(new_scroll);

@@ -2019,8 +2019,6 @@ fn handle_scroll(
                     delta > 0,
                     bounds_lo,
                     bounds_hi,
-                    doc_lines,
-                    visible_lines,
                 );
                 pane.view.set_scroll_line(new_scroll);
                 // Keep cursor within the visible window so a later keystroke

@@ -48,21 +48,8 @@ impl VisualPos {
     }
 }
 
-/// Clamp a scroll position to the rendered content range.
-///
-/// The `line_count` and `visible_height` parameters are accepted for
-/// compatibility but no longer enforce the "keep viewport full" constraint.
-/// That constraint prevented the user from scrolling to see the last lines
-/// of a document when source lines wrap to multiple visual rows (the
-/// renderer would show fewer lines than `visible_height` source lines), so
-/// we allow scrolling all the way to `bounds_hi` (the last source line).
-pub fn clamp_scroll(
-    scroll_line: usize,
-    bounds_lo: usize,
-    bounds_hi: usize,
-    _line_count: usize,
-    _visible_height: usize,
-) -> usize {
+/// Clamp a scroll position to the rendered content range `[bounds_lo, bounds_hi]`.
+pub fn clamp_scroll(scroll_line: usize, bounds_lo: usize, bounds_hi: usize) -> usize {
     let bounds_hi = bounds_hi.max(bounds_lo);
     scroll_line.clamp(bounds_lo, bounds_hi)
 }
@@ -93,15 +80,13 @@ pub fn advance_scroll(
     forward: bool,
     bounds_lo: usize,
     bounds_hi: usize,
-    line_count: usize,
-    visible_height: usize,
 ) -> usize {
     let new = if forward {
         scroll_line.saturating_add(delta)
     } else {
         scroll_line.saturating_sub(delta)
     };
-    clamp_scroll(new, bounds_lo, bounds_hi, line_count, visible_height)
+    clamp_scroll(new, bounds_lo, bounds_hi)
 }
 
 /// If the cursor sits outside the viewport defined by `[scroll_line,
@@ -152,7 +137,6 @@ pub fn scroll_for_policy(
     visible_height: usize,
     bounds_lo: usize,
     bounds_hi: usize,
-    line_count: usize,
     policy: ScrollPolicy,
 ) -> usize {
     if visible_height == 0 {
@@ -166,7 +150,6 @@ pub fn scroll_for_policy(
                 visible_height,
                 bounds_lo,
                 bounds_hi,
-                line_count,
             );
         }
         ScrollPolicy::Center => {
@@ -184,19 +167,17 @@ pub fn scroll_for_policy(
                 let offset = prev_cursor - top;
                 new_cursor.saturating_sub(offset)
             } else {
-                // Fallback: treat as NearestEdge.
                 return auto_scroll_to_cursor(
                     new_cursor,
                     scroll_line,
                     visible_height,
                     bounds_lo,
                     bounds_hi,
-                    line_count,
                 );
             }
         }
     };
-    clamp_scroll(new_scroll, bounds_lo, bounds_hi, line_count, visible_height)
+    clamp_scroll(new_scroll, bounds_lo, bounds_hi)
 }
 
 /// If the cursor is outside the viewport, move the viewport so the cursor
@@ -208,7 +189,6 @@ pub fn auto_scroll_to_cursor(
     visible_height: usize,
     bounds_lo: usize,
     bounds_hi: usize,
-    line_count: usize,
 ) -> usize {
     if visible_height == 0 {
         return scroll_line;
@@ -222,7 +202,7 @@ pub fn auto_scroll_to_cursor(
     } else {
         scroll_line
     };
-    clamp_scroll(new_scroll, bounds_lo, bounds_hi, line_count, visible_height)
+    clamp_scroll(new_scroll, bounds_lo, bounds_hi)
 }
 
 #[cfg(test)]
@@ -270,13 +250,13 @@ mod tests {
 
     #[test]
     fn clamp_scroll_respects_bounds_lo() {
-        assert_eq!(clamp_scroll(0, 3, 99, 100, 20), 3);
+        assert_eq!(clamp_scroll(0, 3, 99), 3);
     }
 
     #[test]
     fn clamp_scroll_respects_bounds_hi() {
         // bounds_hi is 99; value above it clamps to 99.
-        assert_eq!(clamp_scroll(200, 0, 99, 100, 20), 99);
+        assert_eq!(clamp_scroll(200, 0, 99), 99);
     }
 
     #[test]
@@ -285,27 +265,27 @@ mod tests {
         // (last source line at top), even though it leaves empty space below.
         // This is the vim-style behaviour that fixes the "can't reach end"
         // bug when source lines wrap to multiple visual rows.
-        assert_eq!(clamp_scroll(95, 0, 99, 100, 20), 95);
-        assert_eq!(clamp_scroll(99, 0, 99, 100, 20), 99);
+        assert_eq!(clamp_scroll(95, 0, 99), 95);
+        assert_eq!(clamp_scroll(99, 0, 99), 99);
     }
 
     #[test]
     fn clamp_scroll_doc_shorter_than_viewport() {
         // If the document is shorter than the viewport, scroll must stay at
         // bounds_lo (don't force a "full" viewport we can't fill).
-        assert_eq!(clamp_scroll(5, 0, 9, 10, 20), 5);
+        assert_eq!(clamp_scroll(5, 0, 9), 5);
     }
 
     #[test]
     fn clamp_scroll_zero_height() {
         // Degenerate viewport: clamp still works, just to the bounds.
-        assert_eq!(clamp_scroll(5, 0, 9, 10, 0), 5);
+        assert_eq!(clamp_scroll(5, 0, 9), 5);
     }
 
     #[test]
     fn clamp_scroll_with_front_matter_bounds() {
         // Front matter consumed lines 0..=4, rendered content starts at 5.
-        assert_eq!(clamp_scroll(3, 5, 99, 100, 20), 5);
+        assert_eq!(clamp_scroll(3, 5, 99), 5);
     }
 
     // --- clamp_cursor -----------------------------------------------------
@@ -355,30 +335,30 @@ mod tests {
 
     #[test]
     fn advance_scroll_forward() {
-        assert_eq!(advance_scroll(10, 5, true, 0, 99, 100, 20), 15);
+        assert_eq!(advance_scroll(10, 5, true, 0, 99), 15);
     }
 
     #[test]
     fn advance_scroll_backward() {
-        assert_eq!(advance_scroll(10, 5, false, 0, 99, 100, 20), 5);
+        assert_eq!(advance_scroll(10, 5, false, 0, 99), 5);
     }
 
     #[test]
     fn advance_scroll_saturates_backward_at_zero() {
-        assert_eq!(advance_scroll(3, 100, false, 0, 99, 100, 20), 0);
+        assert_eq!(advance_scroll(3, 100, false, 0, 99), 0);
     }
 
     #[test]
     fn advance_scroll_clamps_at_end() {
         // 100-line doc, bounds_hi=99 → max scroll is 99 (last source line).
-        assert_eq!(advance_scroll(70, 50, true, 0, 99, 100, 20), 99);
+        assert_eq!(advance_scroll(70, 50, true, 0, 99), 99);
     }
 
     #[test]
     fn advance_scroll_round_trip_on_stable_range() {
         let start = 30;
-        let after_fwd = advance_scroll(start, 10, true, 0, 99, 100, 20);
-        let after_back = advance_scroll(after_fwd, 10, false, 0, 99, 100, 20);
+        let after_fwd = advance_scroll(start, 10, true, 0, 99);
+        let after_back = advance_scroll(after_fwd, 10, false, 0, 99);
         assert_eq!(after_back, start);
     }
 
@@ -410,18 +390,18 @@ mod tests {
     #[test]
     fn auto_scroll_cursor_above() {
         // cursor 5 above viewport [30, 49] → scroll moves to 5.
-        assert_eq!(auto_scroll_to_cursor(5, 30, 20, 0, 99, 100), 5);
+        assert_eq!(auto_scroll_to_cursor(5, 30, 20, 0, 99), 5);
     }
 
     #[test]
     fn auto_scroll_cursor_below() {
         // cursor 80 below viewport [30, 49] → scroll = 80 - 19 = 61.
-        assert_eq!(auto_scroll_to_cursor(80, 30, 20, 0, 99, 100), 61);
+        assert_eq!(auto_scroll_to_cursor(80, 30, 20, 0, 99), 61);
     }
 
     #[test]
     fn auto_scroll_cursor_visible_noop() {
-        assert_eq!(auto_scroll_to_cursor(35, 30, 20, 0, 99, 100), 30);
+        assert_eq!(auto_scroll_to_cursor(35, 30, 20, 0, 99), 30);
     }
 
     #[test]
@@ -429,7 +409,7 @@ mod tests {
         // cursor at last line (99); scroll goes to 99 - 19 = 80, clamped to
         // bounds_hi (99). The "keep viewport full" cap is gone — users can
         // now always scroll to the last source line.
-        assert_eq!(auto_scroll_to_cursor(99, 0, 20, 0, 99, 100), 80);
+        assert_eq!(auto_scroll_to_cursor(99, 0, 20, 0, 99), 80);
     }
 
     // --- scroll_for_policy -----------------------------------------------
@@ -437,21 +417,21 @@ mod tests {
     #[test]
     fn policy_center_places_cursor_near_middle() {
         // 100-line doc, 20 visible, target line 50. Center → scroll 40.
-        let s = scroll_for_policy(50, 0, 0, 20, 0, 99, 100, ScrollPolicy::Center);
+        let s = scroll_for_policy(50, 0, 0, 20, 0, 99, ScrollPolicy::Center);
         assert_eq!(s, 40);
     }
 
     #[test]
     fn policy_top_quarter_places_cursor_near_top() {
         // 20 visible, quarter = 5. target 50 → scroll 45.
-        let s = scroll_for_policy(50, 0, 0, 20, 0, 99, 100, ScrollPolicy::TopQuarter);
+        let s = scroll_for_policy(50, 0, 0, 20, 0, 99, ScrollPolicy::TopQuarter);
         assert_eq!(s, 45);
     }
 
     #[test]
     fn policy_keep_offset_preserves_relative_position() {
         // prev_cursor=35, scroll=30 → offset=5. new_cursor=70 → scroll=65.
-        let s = scroll_for_policy(70, 35, 30, 20, 0, 199, 200, ScrollPolicy::KeepOffset);
+        let s = scroll_for_policy(70, 35, 30, 20, 0, 199, ScrollPolicy::KeepOffset);
         assert_eq!(s, 65);
     }
 
@@ -459,22 +439,22 @@ mod tests {
     fn policy_keep_offset_falls_back_when_prev_invisible() {
         // prev_cursor=5, scroll=30 — prev was above viewport.
         // Behaves like NearestEdge.
-        let s = scroll_for_policy(70, 5, 30, 20, 0, 199, 200, ScrollPolicy::KeepOffset);
+        let s = scroll_for_policy(70, 5, 30, 20, 0, 199, ScrollPolicy::KeepOffset);
         assert_eq!(s, 51); // 70 - 19 = 51 (cursor at bottom edge)
     }
 
     #[test]
     fn policy_nearest_edge_matches_auto_scroll() {
         // Should produce identical output to auto_scroll_to_cursor.
-        let a = auto_scroll_to_cursor(80, 30, 20, 0, 99, 100);
-        let b = scroll_for_policy(80, 0, 30, 20, 0, 99, 100, ScrollPolicy::NearestEdge);
+        let a = auto_scroll_to_cursor(80, 30, 20, 0, 99);
+        let b = scroll_for_policy(80, 0, 30, 20, 0, 99, ScrollPolicy::NearestEdge);
         assert_eq!(a, b);
     }
 
     #[test]
     fn policy_center_clamps_at_doc_start() {
         // target 2, visible 20. Half = 10. cursor - half saturates to 0.
-        let s = scroll_for_policy(2, 0, 0, 20, 0, 99, 100, ScrollPolicy::Center);
+        let s = scroll_for_policy(2, 0, 0, 20, 0, 99, ScrollPolicy::Center);
         assert_eq!(s, 0);
     }
 
@@ -482,7 +462,7 @@ mod tests {
     fn policy_center_clamps_at_doc_end() {
         // target 99, visible 20, half=10 → 89. clamp_scroll allows up to
         // bounds_hi=99, so scroll lands at 89 (cursor centered in viewport).
-        let s = scroll_for_policy(99, 0, 0, 20, 0, 99, 100, ScrollPolicy::Center);
+        let s = scroll_for_policy(99, 0, 0, 20, 0, 99, ScrollPolicy::Center);
         assert_eq!(s, 89);
     }
 
@@ -496,10 +476,10 @@ mod tests {
         let step = page_step(page, overlap);
         let mut s = 50usize;
         for _ in 0..5 {
-            s = advance_scroll(s, step, true, 0, 999, 1000, page);
+            s = advance_scroll(s, step, true, 0, 999);
         }
         for _ in 0..5 {
-            s = advance_scroll(s, step, false, 0, 999, 1000, page);
+            s = advance_scroll(s, step, false, 0, 999);
         }
         assert_eq!(s, 50);
     }
@@ -514,10 +494,10 @@ mod tests {
         let start = 100;
         let mut s = start;
         for _ in 0..3 {
-            s = advance_scroll(s, step, true, 0, 999, 1000, page);
+            s = advance_scroll(s, step, true, 0, 999);
         }
         for _ in 0..3 {
-            s = advance_scroll(s, step, false, 0, 999, 1000, page);
+            s = advance_scroll(s, step, false, 0, 999);
         }
         assert_eq!(s, start);
     }
@@ -526,8 +506,8 @@ mod tests {
     fn test_matrix_resize_smaller_while_at_bottom() {
         // Without the keep-full constraint, clamp_scroll only clips to
         // bounds_hi. Both values are within [0, 99] so they pass through.
-        assert_eq!(clamp_scroll(80, 0, 99, 100, 10), 80);
-        assert_eq!(clamp_scroll(95, 0, 99, 100, 20), 95);
+        assert_eq!(clamp_scroll(80, 0, 99), 80);
+        assert_eq!(clamp_scroll(95, 0, 99), 95);
     }
 
     #[test]
@@ -535,20 +515,20 @@ mod tests {
         // Doc shrank from 1000 lines to 50. cursor at 800, scroll at 900.
         assert_eq!(clamp_cursor(800, 0, 49), 49);
         // scroll 900 clamped to bounds_hi=49.
-        assert_eq!(clamp_scroll(900, 0, 49, 50, 20), 49);
+        assert_eq!(clamp_scroll(900, 0, 49), 49);
     }
 
     #[test]
     fn test_matrix_front_matter_skip() {
         // front_matter ends at line 9, content starts at 10.
         assert_eq!(clamp_cursor(3, 10, 99), 10);
-        assert_eq!(clamp_scroll(3, 10, 99, 100, 20), 10);
+        assert_eq!(clamp_scroll(3, 10, 99), 10);
     }
 
     #[test]
     fn test_matrix_one_by_one_terminal() {
         // Degenerate but non-panicking.
-        assert_eq!(clamp_scroll(0, 0, 0, 1, 0), 0);
+        assert_eq!(clamp_scroll(0, 0, 0), 0);
         assert_eq!(clamp_cursor(0, 0, 0), 0);
         assert_eq!(page_step(0, 0), 1);
         assert_eq!(half_page_step(0), 1);
