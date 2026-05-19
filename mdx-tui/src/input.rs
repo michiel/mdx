@@ -1543,19 +1543,13 @@ enum HitTarget {
 pub fn handle_mouse(
     app: &mut App,
     mouse: MouseEvent,
-    _ctx: &crate::app::ScrollContext,
+    ctx: &crate::app::ScrollContext,
 ) -> Result<()> {
     let MouseEvent {
         kind, column, row, ..
     } = mouse;
 
-    // Get terminal size to compute layout
-    // We need to account for the status bar at the bottom
-    let term_width = crossterm::terminal::size()?.0;
-    let term_height = crossterm::terminal::size()?.1;
-
-    // Compute layout areas (must match ui.rs layout logic)
-    let layout_info = compute_layout_info(app, term_width, term_height);
+    let layout_info = compute_layout_info(app, ctx.term_width, ctx.term_height);
 
     match kind {
         MouseEventKind::Down(MouseButton::Left) => {
