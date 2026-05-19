@@ -1559,19 +1559,19 @@ pub fn handle_mouse(
 
     match kind {
         MouseEventKind::Down(MouseButton::Left) => {
-            handle_mouse_down(app, column, row, &layout_info, 0)?;
+            handle_mouse_down(app, column, row, &layout_info)?;
         }
         MouseEventKind::Drag(MouseButton::Left) => {
-            handle_mouse_drag(app, column, row, &layout_info, 0)?;
+            handle_mouse_drag(app, column, row, &layout_info)?;
         }
         MouseEventKind::Up(MouseButton::Left) => {
             handle_mouse_up(app)?;
         }
         MouseEventKind::ScrollDown => {
-            handle_scroll(app, column, row, &layout_info, 0, 3)?;
+            handle_scroll(app, column, row, &layout_info, 3)?;
         }
         MouseEventKind::ScrollUp => {
-            handle_scroll(app, column, row, &layout_info, 0, -3)?;
+            handle_scroll(app, column, row, &layout_info, -3)?;
         }
         _ => {
             // Ignore other mouse events
@@ -1711,7 +1711,6 @@ fn handle_mouse_down(
     x: u16,
     y: u16,
     layout: &LayoutInfo,
-    _viewport_height: usize,
 ) -> Result<()> {
     let target = hit_test(x, y, layout);
 
@@ -1807,7 +1806,6 @@ fn handle_mouse_drag(
     x: u16,
     y: u16,
     layout: &LayoutInfo,
-    _viewport_height: usize,
 ) -> Result<()> {
     let bounds = app.rendered_content_bounds();
     match &app.mouse_state.clone() {
@@ -1959,7 +1957,6 @@ fn handle_scroll(
     x: u16,
     y: u16,
     layout: &LayoutInfo,
-    _viewport_height: usize,
     delta: i32,
 ) -> Result<()> {
     let target = hit_test(x, y, layout);
