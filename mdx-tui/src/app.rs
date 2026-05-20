@@ -85,6 +85,22 @@ impl ViewState {
     pub fn set_scroll_line(&mut self, source_line: usize) {
         self.scroll_pos = crate::scroll_math::VisualPos::at(source_line);
     }
+
+    /// Clamp cursor and scroll to `[bounds_lo, bounds_hi]` and snap
+    /// `wrap_row` to the valid range for the new scroll line.
+    /// This is the authoritative invariant-enforcement operation for a single pane.
+    pub fn clamp_to_bounds(
+        &mut self,
+        bounds_lo: usize,
+        bounds_hi: usize,
+        line_layout_cache: &crate::line_layout::LineLayoutCache,
+    ) {
+        self.cursor_line = self.cursor_line.clamp(bounds_lo, bounds_hi);
+        let clamped_scroll = self.scroll_line().clamp(bounds_lo, bounds_hi);
+        self.set_scroll_line(clamped_scroll);
+        let line_h = line_layout_cache.visual_height_of_line(self.scroll_line());
+        self.scroll_pos.snap_wrap_row(line_h);
+    }
 }
 
 /// Named layout constants used throughout the TUI. Kept in one place so
@@ -472,30 +488,15 @@ impl App {
 
     pub fn enforce_rendered_bounds(&mut self) {
         let bounds = self.rendered_content_bounds();
-        let line_count = self.doc.line_count();
+        if self.doc.line_count() == 0 {
+            return;
+        }
 
         for (pane_id, pane) in self.panes.panes.iter_mut() {
             let prev_cursor = pane.view.cursor_line;
             let prev_scroll = pane.view.scroll_line();
 
-            // Clamp cursor to valid bounds.
-            pane.view.cursor_line = pane.view.cursor_line.clamp(bounds.0, bounds.1);
-
-            // Clamp scroll to valid bounds. We allow scroll all the way to
-            // bounds.1 (last source line) so users can always reach the end
-            // even when source lines wrap to multiple visual rows.
-            let clamped = pane.view.scroll_line().clamp(bounds.0, bounds.1);
-            pane.view.set_scroll_line(clamped);
-
-            if line_count > 0 {
-                // Snap wrap_row to the valid range for the (possibly new) top line.
-                // This is the mdx-irv behavioral fix: after resize, the intra-line
-                // offset stays valid for the new wrap width.
-                let line_h = self
-                    .line_layout_cache
-                    .visual_height_of_line(pane.view.scroll_line());
-                pane.view.scroll_pos.snap_wrap_row(line_h);
-            }
+            pane.view.clamp_to_bounds(bounds.0, bounds.1, &self.line_layout_cache);
 
             if prev_cursor != pane.view.cursor_line || prev_scroll != pane.view.scroll_line() {
                 trace!(
