@@ -359,7 +359,8 @@ pub fn handle_input(
 
     // Handle TOC dialog
     if app.show_toc_dialog {
-        let dialog_height = ctx.visible_height();
+        // Mirror render_toc_dialog: popup is term_height-4 rows; subtract 2 for borders.
+        let dialog_height = ctx.term_height.saturating_sub(6) as usize;
 
         match key {
             // j or Down - move down in TOC dialog
@@ -894,7 +895,15 @@ pub fn handle_input(
 
     // Handle TOC-specific keys when TOC is focused
     if app.toc_focus {
-        let toc_height = ctx.visible_height();
+        // Use the actual TOC panel height from the cached draw-time layout.
+        // Subtract 2 for the panel borders. Falls back to the main pane height.
+        let toc_height = app
+            .mouse_layout
+            .as_ref()
+            .and_then(|ml| ml.toc_rect)
+            .map(|r| r.height.saturating_sub(2) as usize)
+            .filter(|&h| h > 0)
+            .unwrap_or_else(|| ctx.visible_height());
 
         match key {
             // j - move down in TOC
