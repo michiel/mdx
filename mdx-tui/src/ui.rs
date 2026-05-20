@@ -3141,6 +3141,14 @@ fn render_image_placeholder(
 #[cfg(test)]
 mod security_tests {
     use super::sanitize_for_terminal;
+    #[cfg(feature = "images")]
+    use crate::app::App;
+    #[cfg(feature = "images")]
+    use mdx_core::{Config, Document};
+    #[cfg(feature = "images")]
+    use tempfile::NamedTempFile;
+    #[cfg(feature = "images")]
+    use std::io::Write as _;
 
     #[test]
     fn security_sanitises_control_characters() {
