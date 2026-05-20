@@ -846,92 +846,29 @@ impl App {
             .advance_visual(start_line, visual_lines, forward)
     }
 
-    /// Calculate how many source lines to move for a given visual line count
-    /// This accounts for line wrapping by estimating wrapped lines
-    fn calculate_source_lines_for_visual_lines(
-        &self,
-        visual_lines: usize,
-        viewport_width: usize,
-        forward: bool,
-    ) -> usize {
-        if let Some(pane) = self.panes.focused_pane() {
-            let start_line = if forward {
-                pane.view.cursor_line
-            } else {
-                pane.view.cursor_line.saturating_sub(visual_lines)
-            };
-
-            // Use actual content width from layout context if available
-            // This accounts for split panes having smaller widths
-            let content_width = self
-                .focused_viewport()
-                .map(|v| v.content_width)
-                .filter(|&w| w > 0)
-                .unwrap_or_else(|| viewport_width.saturating_sub(10)); // Fallback estimate
-
-            if content_width == 0 {
-                // Degenerate viewport — avoid div-by-zero below
-                return visual_lines.max(1);
-            }
-
-            if content_width < layout_const::MIN_WRAP_AWARE_WIDTH {
-                // Very narrow viewport, fallback to 1:1 mapping
-                return visual_lines;
-            }
-
-            let mut visual_count = 0;
-            let mut source_count = 0;
-            let line_count = self.doc.line_count();
-
-            while visual_count < visual_lines && start_line + source_count < line_count {
-                let line_idx = if forward {
-                    start_line + source_count
-                } else {
-                    start_line.saturating_sub(source_count).min(start_line)
-                };
-
-                if line_idx >= line_count {
-                    break;
-                }
-
-                // Get line length
-                let line_text: String = self.doc.rope.line(line_idx).chars().collect();
-                let line_len = line_text.chars().count();
-
-                // Estimate wrapped lines (simple heuristic)
-                let wrapped_lines = if line_len == 0 {
-                    1
-                } else {
-                    ((line_len + content_width - 1) / content_width).max(1)
-                };
-
-                visual_count += wrapped_lines;
-                source_count += 1;
-
-                if visual_count >= visual_lines {
-                    break;
-                }
-            }
-
-            source_count.max(1)
-        } else {
-            visual_lines
-        }
-    }
-
-    /// Scroll down by half viewport height (accounting for wrapping)
+/// Scroll down by half viewport height (accounting for wrapping)
     pub fn scroll_half_page_down(&mut self, viewport_height: usize, viewport_width: usize) {
-        let half_page = viewport_height / 2;
-        let source_lines =
-            self.calculate_source_lines_for_visual_lines(half_page, viewport_width, true);
+        let half_page = crate::scroll_math::half_page_step(viewport_height);
+        let cursor = self.panes.focused_pane().map(|p| p.view.cursor_line).unwrap_or(0);
+        let content_width = self
+            .focused_viewport()
+            .map(|v| v.content_width)
+            .filter(|&w| w > 0)
+            .unwrap_or(viewport_width);
+        let source_lines = self.visual_delta_to_source_lines(cursor, half_page, content_width, true);
         self.move_cursor_down(source_lines);
     }
 
     /// Scroll up by half viewport height (accounting for wrapping)
     pub fn scroll_half_page_up(&mut self, viewport_height: usize, viewport_width: usize) {
-        let half_page = viewport_height / 2;
-        let source_lines =
-            self.calculate_source_lines_for_visual_lines(half_page, viewport_width, false);
+        let half_page = crate::scroll_math::half_page_step(viewport_height);
+        let cursor = self.panes.focused_pane().map(|p| p.view.cursor_line).unwrap_or(0);
+        let content_width = self
+            .focused_viewport()
+            .map(|v| v.content_width)
+            .filter(|&w| w > 0)
+            .unwrap_or(viewport_width);
+        let source_lines = self.visual_delta_to_source_lines(cursor, half_page, content_width, false);
         self.move_cursor_up(source_lines);
     }
 
