@@ -287,6 +287,16 @@ pub enum StatusMessageKind {
     Error,
 }
 
+/// Cached layout rects produced during the last draw pass.
+/// Shared between ui.rs (writer) and input.rs (reader) so mouse
+/// hit-testing always uses the same geometry that was rendered.
+#[derive(Debug, Clone)]
+pub struct MouseLayout {
+    pub toc_rect: Option<ratatui::layout::Rect>,
+    pub pane_rects: HashMap<PaneId, ratatui::layout::Rect>,
+    pub split_boundaries: Vec<crate::panes::SplitBoundary>,
+}
+
 /// Main application state
 pub struct App {
     pub config: Config,
@@ -328,6 +338,9 @@ pub struct App {
     pub status_message: Option<(String, StatusMessageKind)>,
     pub mouse_state: MouseState,
     pub layout_context: LayoutContext,
+    /// Cached layout rects from the last draw, used by mouse hit-testing.
+    /// `None` until the first frame is drawn.
+    pub mouse_layout: Option<MouseLayout>,
     /// Wrapped-line height cache. Kept on App so multiple scroll/render
     /// paths can share the same O(lines)-rebuild amortized work.
     pub line_layout_cache: crate::line_layout::LineLayoutCache,
@@ -411,6 +424,7 @@ impl App {
             status_message: None,
             mouse_state: MouseState::Idle,
             layout_context: LayoutContext::new(),
+            mouse_layout: None,
             line_layout_cache: crate::line_layout::LineLayoutCache::new(),
             visual_command_buffer: String::new(),
             command_output: None,

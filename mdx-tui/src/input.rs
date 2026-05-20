@@ -1575,16 +1575,18 @@ pub fn handle_mouse(
     Ok(())
 }
 
-/// Layout information for hit testing
-#[derive(Debug)]
-struct LayoutInfo {
-    toc_rect: Option<Rect>,
-    pane_rects: std::collections::HashMap<PaneId, Rect>,
-    split_boundaries: Vec<crate::panes::SplitBoundary>,
+type LayoutInfo = crate::app::MouseLayout;
+
+/// Return the cached draw-time layout when available; fall back to recomputing
+/// from scratch on the first mouse event before any frame has been drawn.
+fn compute_layout_info(app: &App, term_width: u16, term_height: u16) -> LayoutInfo {
+    if let Some(cached) = &app.mouse_layout {
+        return cached.clone();
+    }
+    compute_layout_info_cold(app, term_width, term_height)
 }
 
-/// Compute layout information matching ui.rs
-fn compute_layout_info(app: &App, term_width: u16, term_height: u16) -> LayoutInfo {
+fn compute_layout_info_cold(app: &App, term_width: u16, term_height: u16) -> LayoutInfo {
     use ratatui::layout::{Constraint, Direction as LayoutDir, Layout};
 
     let base_chunks = if !app.security_warnings.is_empty() && app.show_security_warnings {

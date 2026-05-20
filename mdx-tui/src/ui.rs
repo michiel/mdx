@@ -39,7 +39,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         [chunks[0], chunks[1]] // Return [content_area, status_area]
     };
 
-    let pane_area = if app.show_toc {
+    let (pane_area, toc_rect) = if app.show_toc {
         let toc_width = app.config.toc.width as u16;
         let main_chunks = if app.config.toc.side == mdx_core::config::TocSide::Left {
             Layout::default()
@@ -62,18 +62,24 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         // Render TOC based on position
         if app.config.toc.side == mdx_core::config::TocSide::Left {
             render_toc(frame, app, main_chunks[0]);
-            main_chunks[1]
+            (main_chunks[1], Some(main_chunks[0]))
         } else {
             render_toc(frame, app, main_chunks[1]);
-            main_chunks[0]
+            (main_chunks[0], Some(main_chunks[1]))
         }
     } else {
-        base_chunks[0]
+        (base_chunks[0], None)
     };
 
     // Compute layout for all panes and render them
     let pane_layouts = app.panes.compute_layout(pane_area);
     app.update_layout_context(&pane_layouts);
+    let split_boundaries = app.panes.compute_split_boundaries(pane_area);
+    app.mouse_layout = Some(crate::app::MouseLayout {
+        toc_rect,
+        pane_rects: pane_layouts.clone(),
+        split_boundaries,
+    });
     for (pane_id, rect) in pane_layouts.iter() {
         render_markdown(frame, app, *rect, *pane_id);
     }
