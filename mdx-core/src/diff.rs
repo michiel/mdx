@@ -1,5 +1,9 @@
 //! Git diff gutter computation
 
+/// Maximum size of each input to the background diff.
+pub const MAX_DIFF_BYTES: usize = 1024 * 1024;
+const MAX_DIFF_LINES: usize = 20_000;
+
 /// Diff mark for a single line
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffMark {
@@ -29,12 +33,35 @@ impl DiffGutter {
     }
 }
 
+fn within_diff_limits(text: &str) -> bool {
+    // similar also splits on lone CRs. Count those without counting CRLF twice.
+    text.len() <= MAX_DIFF_BYTES
+        && text
+            .lines()
+            .flat_map(|line| line.split('\r'))
+            .nth(MAX_DIFF_LINES)
+            .is_none()
+}
+
 /// Compute diff gutter from base and current text
 #[cfg(feature = "git")]
 pub fn diff_gutter_from_text(base: &str, current: &str) -> DiffGutter {
     use similar::{DiffTag, TextDiff};
+    use std::time::{Duration, Instant};
 
-    let diff = TextDiff::from_lines(base, current);
+    if !within_diff_limits(base) || !within_diff_limits(current) {
+        return DiffGutter::empty(0);
+    }
+
+    // A line diff can still be expensive when both inputs fit. Don't show
+    // the approximate changes that similar returns after its deadline.
+    let deadline = Instant::now() + Duration::from_millis(250);
+    let diff = TextDiff::configure()
+        .deadline(deadline)
+        .diff_lines(base, current);
+    if Instant::now() >= deadline {
+        return DiffGutter::empty(0);
+    }
 
     let current_lines = current.lines().count().max(1);
     let mut marks = vec![DiffMark::None; current_lines];
@@ -112,6 +139,21 @@ pub fn diff_gutter_from_text(base: &str, current: &str) -> DiffGutter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diff_limits_both_inputs() {
+        let at_limit = "x".repeat(MAX_DIFF_BYTES);
+        assert_eq!(diff_gutter_from_text("", &at_limit).get(0), DiffMark::Added);
+        assert!(within_diff_limits(&"x\r\n".repeat(MAX_DIFF_LINES)));
+        for over in [
+            at_limit + "x",
+            "\n".repeat(MAX_DIFF_LINES + 1),
+            "\r".repeat(MAX_DIFF_LINES + 1),
+        ] {
+            assert!(diff_gutter_from_text("old", &over).marks.is_empty());
+            assert!(diff_gutter_from_text(&over, "new").marks.is_empty());
+        }
+    }
 
     #[test]
     fn test_empty_diff() {

@@ -5,12 +5,17 @@ use ropey::Rope;
 
 /// Extract headings from markdown text using regex scanning
 pub fn extract_headings(rope: &Rope) -> Vec<Heading> {
+    extract_headings_up_to(rope, usize::MAX)
+}
+
+/// Stop collecting as soon as the caller has enough headings to decide its limit.
+pub(crate) fn extract_headings_up_to(rope: &Rope, limit: usize) -> Vec<Heading> {
     let mut headings = Vec::new();
     let line_count = rope.len_lines();
     let mut in_code_block = false;
 
     let mut line_idx = 0;
-    while line_idx < line_count {
+    while line_idx < line_count && headings.len() < limit {
         let line = rope.line(line_idx);
         let line_str: String = line.chunks().collect();
         let trimmed = line_str.trim_end();

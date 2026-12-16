@@ -149,7 +149,10 @@ fn run_loop(terminal: &mut terminal::Tui, app: &mut App) -> Result<()> {
                     if app.config.watch.auto_reload {
                         // Auto reload
                         if let Err(e) = app.reload_document() {
-                            eprintln!("Failed to reload document: {}", e);
+                            eprintln!(
+                                "Failed to reload document: {}",
+                                terminal::sanitize_for_terminal(&e.to_string())
+                            );
                         }
                     } else {
                         // Just mark as dirty

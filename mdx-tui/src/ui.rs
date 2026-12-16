@@ -2,6 +2,7 @@
 
 use crate::app::App;
 use crate::collapse::{self, CollapseRange};
+use crate::terminal::sanitize_for_terminal;
 use ratatui::{
     layout::{Constraint, Direction, Layout},
     style::{Color, Modifier, Style},
@@ -107,17 +108,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
 }
 
-fn sanitize_for_terminal(input: &str) -> String {
-    input
-        .chars()
-        .filter(|&c| {
-            // Allow newline, tab, and printable characters (including UTF-8)
-            // Exclude C0 and C1 control characters except \n and \t
-            c == '\n' || c == '\t' || (c >= ' ' && c != '\x7f' && (c < '\u{80}' || c > '\u{9f}'))
-        })
-        .collect()
-}
-
 /// Render a collapsed block summary line
 ///
 /// Returns a styled Line showing the collapse indicator, heading text, and line count
@@ -170,7 +160,10 @@ fn render_collapsed_summary(
     } else {
         theme.base
     };
-    spans.push(Span::styled(range.text.clone(), heading_style));
+    spans.push(Span::styled(
+        sanitize_for_terminal(&range.text),
+        heading_style,
+    ));
 
     // Add line count
     let count_text = format!(" ({} lines)", range.line_count);
@@ -225,7 +218,7 @@ fn render_security_warnings(
                 mdx_core::SecurityEventLevel::Info => Color::Cyan,
             };
             let text = format!("[{}] {}", w.source, w.message);
-            ListItem::new(text).style(Style::default().fg(color))
+            ListItem::new(sanitize_for_terminal(&text)).style(Style::default().fg(color))
         })
         .collect();
 
@@ -625,7 +618,7 @@ fn render_markdown(frame: &mut Frame, app: &mut App, area: ratatui::layout::Rect
 
             if is_first_code_line && !code_block_lang.is_empty() {
                 // Add language label on the right side of the first line
-                let lang_label = format!(" {} ", code_block_lang);
+                let lang_label = format!(" {} ", sanitize_for_terminal(&code_block_lang));
                 let lang_width = lang_label.chars().count();
                 let remaining_width = available_width.saturating_sub(line_visual_width);
 
@@ -967,7 +960,8 @@ fn render_breadcrumb(frame: &mut Frame, app: &App, area: ratatui::layout::Rect, 
             current_width += sep.len();
         }
 
-        // Truncate crumb if needed
+        // Filter before measuring so invisible controls cannot displace visible text.
+        let crumb = sanitize_for_terminal(crumb);
         let crumb_text = if current_width + crumb.len() > max_breadcrumb_width {
             let available = max_breadcrumb_width
                 .saturating_sub(current_width)
@@ -981,7 +975,7 @@ fn render_breadcrumb(frame: &mut Frame, app: &App, area: ratatui::layout::Rect, 
                 "…".to_string()
             }
         } else {
-            crumb.clone()
+            crumb
         };
 
         current_width += crumb_text.len();
@@ -992,7 +986,7 @@ fn render_breadcrumb(frame: &mut Frame, app: &App, area: ratatui::layout::Rect, 
         } else {
             Style::default().fg(Color::DarkGray)
         };
-        spans.push(Span::styled(crumb_text.clone(), crumb_style));
+        spans.push(Span::styled(crumb_text, crumb_style));
 
         if current_width >= max_breadcrumb_width {
             break;
@@ -2187,7 +2181,7 @@ fn render_toc(frame: &mut Frame, app: &App, area: ratatui::layout::Rect) {
         .map(|(idx, heading)| {
             // Indent based on level (2 spaces per level, starting from level 1)
             let indent = "  ".repeat((heading.level as usize).saturating_sub(1));
-            let text = format!("{}{}", indent, heading.text);
+            let text = format!("{}{}", indent, sanitize_for_terminal(&heading.text));
 
             // Highlight selected or current heading
             if app.toc_focus && idx == app.toc_selected {
@@ -2242,7 +2236,7 @@ fn render_status_bar(frame: &mut Frame, app: &App, area: ratatui::layout::Rect) 
     if in_visual_command_mode {
         let mut spans = Vec::new();
         spans.push(Span::styled(
-            format!("|{} ", app.visual_command_buffer),
+            format!("|{} ", sanitize_for_terminal(&app.visual_command_buffer)),
             Style::default()
                 .fg(app.theme.status_bar_fg)
                 .bg(app.theme.status_bar_bg)
@@ -2287,7 +2281,7 @@ fn render_status_bar(frame: &mut Frame, app: &App, area: ratatui::layout::Rect) 
         };
 
         let status = Paragraph::new(Line::from(vec![Span::styled(
-            search_prompt,
+            sanitize_for_terminal(&search_prompt),
             Style::default()
                 .fg(app.theme.status_bar_fg)
                 .bg(app.theme.status_bar_bg)
@@ -2422,7 +2416,7 @@ fn render_status_bar(frame: &mut Frame, app: &App, area: ratatui::layout::Rect) 
 
         let status_text = format!(" {}{}", prefix, message);
         let status = Paragraph::new(Line::from(vec![Span::styled(
-            status_text,
+            sanitize_for_terminal(&status_text),
             Style::default()
                 .fg(fg_color)
                 .bg(bg_color)
@@ -2453,7 +2447,7 @@ fn render_status_bar(frame: &mut Frame, app: &App, area: ratatui::layout::Rect) 
     );
 
     let status = Paragraph::new(Line::from(vec![Span::styled(
-        status_text,
+        sanitize_for_terminal(&status_text),
         Style::default()
             .fg(app.theme.status_bar_fg)
             .bg(app.theme.status_bar_bg)
@@ -2468,7 +2462,7 @@ fn render_command_output(frame: &mut Frame, app: &App) {
         let area = frame.area();
         let mut lines = Vec::new();
         lines.push(Line::from(Span::styled(
-            format!("| {} ", output.command),
+            format!("| {} ", sanitize_for_terminal(&output.command)),
             Style::default()
                 .fg(Color::Yellow)
                 .add_modifier(Modifier::BOLD),
@@ -2485,7 +2479,7 @@ fn render_command_output(frame: &mut Frame, app: &App) {
             )));
         } else {
             for line in output.output.lines() {
-                lines.push(Line::from(Span::raw(line.to_string())));
+                lines.push(Line::from(Span::raw(sanitize_for_terminal(line))));
             }
         }
 
@@ -2669,7 +2663,7 @@ fn render_toc_dialog(frame: &mut Frame, app: &App) {
         .map(|(idx, heading)| {
             // Indent based on level (2 spaces per level, starting from level 1)
             let indent = "  ".repeat((heading.level as usize).saturating_sub(1));
-            let text = format!("{}{}", indent, heading.text);
+            let text = format!("{}{}", indent, sanitize_for_terminal(&heading.text));
 
             // Highlight selected item
             if idx == app.toc_dialog_selected {
@@ -3141,14 +3135,92 @@ fn render_image_placeholder(
 #[cfg(test)]
 mod security_tests {
     use super::sanitize_for_terminal;
-    #[cfg(feature = "images")]
     use crate::app::App;
-    #[cfg(feature = "images")]
     use mdx_core::{Config, Document};
-    #[cfg(feature = "images")]
-    use tempfile::NamedTempFile;
-    #[cfg(feature = "images")]
     use std::io::Write as _;
+    use tempfile::NamedTempFile;
+
+    // Use inert control fragments. Only the printable text should reach the screen.
+    const LABEL: &str = "A\x01\x7f\u{80}B\t\x1b[0mC\x1b]label\x07D\u{9b}E\u{9d}F";
+    const PRINTABLE: &str = "AB [0mC]labelDEF";
+
+    fn heading_app() -> App {
+        let mut file = NamedTempFile::new().unwrap();
+        writeln!(file, "# {LABEL}\nBody").unwrap();
+        let (doc, _) = Document::load(file.path()).unwrap();
+        App::new(Config::default(), doc, vec![])
+    }
+
+    fn screen(draw: impl FnOnce(&mut ratatui::Frame)) -> String {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 12)).unwrap();
+        terminal.draw(draw).unwrap();
+        let cells = terminal.backend().buffer().content();
+        assert!(cells
+            .iter()
+            .all(|cell| !cell.symbol().contains(char::is_control)));
+        cells.iter().map(|cell| cell.symbol()).collect()
+    }
+
+    #[test]
+    fn security_heading_views_keep_only_printable_text() {
+        let mut app = heading_app();
+        let pane = app.panes.focused;
+        assert!(screen(|f| super::render_breadcrumb(f, &app, f.area(), pane)).contains(PRINTABLE));
+        assert!(screen(|f| super::render_toc(f, &app, f.area())).contains(PRINTABLE));
+        assert!(screen(|f| super::render_toc_dialog(f, &app)).contains(PRINTABLE));
+        app.collapse_all_headings(None);
+        assert!(screen(|f| super::draw(f, &mut app)).contains(&format!("▶ # {PRINTABLE} (")));
+        assert_eq!(app.doc.headings[0].text, LABEL);
+    }
+
+    #[test]
+    fn security_breadcrumb_filters_before_truncation() {
+        let app = heading_app();
+        let pane = app.panes.focused;
+        let area = ratatui::layout::Rect::new(0, 0, 40, 1);
+        assert!(screen(|f| super::render_breadcrumb(f, &app, area, pane)).contains(PRINTABLE));
+    }
+
+    #[test]
+    fn security_collapsed_span_is_safe_before_rendering() {
+        let app = heading_app();
+        let range = crate::collapse::compute_heading_range(0, &app.doc).unwrap();
+        let line = super::render_collapsed_summary(&range, 3, &app.theme, true, false, 80);
+        assert!(line.spans.iter().any(|span| span.content == PRINTABLE));
+        assert!(!line.to_string().contains(char::is_control));
+    }
+
+    #[test]
+    fn security_status_and_command_output_use_safe_text() {
+        let mut app = heading_app();
+        app.doc.path = format!("{LABEL}.md").into();
+        let status = screen(|f| super::render_status_bar(f, &app, f.area()));
+        assert!(status.contains(&format!("{PRINTABLE}.md")));
+
+        app.set_error_message(format!("before\n{LABEL}"));
+        let error = screen(|f| super::render_status_bar(f, &app, f.area()));
+        assert!(error.contains(&format!("before {PRINTABLE}")));
+
+        app.command_output = Some(crate::app::CommandOutput {
+            command: LABEL.into(),
+            output: format!("{LABEL}\nsecond line"),
+        });
+        let output = screen(|f| super::render_command_output(f, &app));
+        assert_eq!(output.matches(PRINTABLE).count(), 2);
+        assert!(output.contains("second line"));
+    }
+
+    #[test]
+    fn security_warnings_keep_source_and_message_on_one_line() {
+        let app = heading_app();
+        let warnings = [mdx_core::SecurityEvent::warning(
+            format!("note\n{LABEL}"),
+            LABEL,
+        )];
+        let text = screen(|f| super::render_security_warnings(f, f.area(), &warnings, &app.theme));
+        assert!(text.contains(&format!("[{PRINTABLE}] note {PRINTABLE}")));
+    }
 
     #[test]
     fn security_sanitises_control_characters() {
@@ -3156,6 +3228,9 @@ mod security_tests {
         let output = sanitize_for_terminal(input);
         assert!(!output.contains('\x1b'));
         assert!(!output.contains('\x07'));
+        let controls: String = ('\0'..='\x1f').chain('\x7f'..='\u{9f}').collect();
+        // Only tab and newline leave a space in a single-line label.
+        assert_eq!(sanitize_for_terminal(&controls), "  ");
     }
 
     #[test]
