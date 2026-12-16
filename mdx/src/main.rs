@@ -3,8 +3,9 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use mdx_core::{Config, Document};
-use mdx_tui::App;
+use mdx_tui::{terminal::sanitize_for_terminal, App};
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 /// A fast TUI Markdown viewer
 #[derive(Parser, Debug)]
@@ -36,7 +37,18 @@ enum Commands {
     InitConfig,
 }
 
-fn main() -> Result<()> {
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            // The error chain can contain filenames and other untrusted text.
+            eprintln!("Error: {}", sanitize_for_terminal(&format!("{error:#}")));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<()> {
     let _ = env_logger::try_init();
 
     let cli = Cli::parse();
@@ -47,7 +59,10 @@ fn main() -> Result<()> {
             Commands::InitConfig => {
                 let config_path =
                     Config::write_default().context("Failed to initialize config file")?;
-                println!("Created default config file at: {}", config_path.display());
+                println!(
+                    "Created default config file at: {}",
+                    sanitize_for_terminal(&config_path.to_string_lossy())
+                );
                 return Ok(());
             }
         }

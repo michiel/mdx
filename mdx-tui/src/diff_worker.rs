@@ -102,25 +102,18 @@ fn worker_loop(request_rx: Receiver<DiffRequest>, result_tx: Sender<DiffResult>)
 fn compute_diff(req: DiffRequest) -> Option<DiffResult> {
     #[cfg(feature = "git")]
     {
-        use mdx_core::diff::{diff_gutter_from_text, DiffGutter};
+        use mdx_core::diff::{diff_gutter_from_text, MAX_DIFF_BYTES};
         use mdx_core::git::get_base_text_gix;
 
-        // Get base text from git
-        let base_text = match get_base_text_gix(&req.path) {
-            Ok(Some(text)) => text,
-            Ok(None) | Err(_) => {
-                // Not in git or error - return empty gutter
-                let line_count = req.current_text.lines().count().max(1);
-                return Some(DiffResult {
-                    doc_id: req.doc_id,
-                    rev: req.rev,
-                    gutter: DiffGutter::empty(line_count),
-                });
+        let gutter = if req.current_text.len() > MAX_DIFF_BYTES {
+            DiffGutter::empty(0)
+        } else {
+            match get_base_text_gix(&req.path) {
+                Ok(Some(base)) => diff_gutter_from_text(&base, &req.current_text),
+                // A skipped diff has no marks. DiffGutter::get handles any line.
+                Ok(None) | Err(_) => DiffGutter::empty(0),
             }
         };
-
-        // Compute diff
-        let gutter = diff_gutter_from_text(&base_text, &req.current_text);
 
         Some(DiffResult {
             doc_id: req.doc_id,

@@ -2,6 +2,7 @@
 
 use crate::app::{App, KeyPrefix, MouseState};
 use crate::panes::{Direction, PaneId, SplitDir};
+use crate::terminal::sanitize_for_terminal;
 use anyhow::Result;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
@@ -282,7 +283,10 @@ pub fn handle_input(
                         }
                         crate::options_dialog::DialogButton::Save => {
                             if let Err(e) = app.save_options() {
-                                eprintln!("Failed to save options: {}", e);
+                                eprintln!(
+                                    "Failed to save options: {}",
+                                    sanitize_for_terminal(&e.to_string())
+                                );
                             }
                         }
                     }
@@ -1372,8 +1376,10 @@ pub fn handle_input(
         }
     ) {
         if let Err(e) = app.reload_document() {
-            // Silently fail - would need message system for full implementation
-            eprintln!("Failed to reload document: {}", e);
+            eprintln!(
+                "Failed to reload document: {}",
+                sanitize_for_terminal(&e.to_string())
+            );
         }
         return Ok(Action::Continue);
     }

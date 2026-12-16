@@ -4,7 +4,9 @@
 //! of markdown content, particularly headings and code blocks.
 
 use mdx_core::Document;
+use ratatui::{style::Style, text::Span};
 use std::collections::BTreeSet;
+use unicode_width::UnicodeWidthStr;
 
 /// Represents a collapsed region in the document
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +28,28 @@ impl CollapseRange {
     pub fn contains_line(&self, line: usize) -> bool {
         line > self.start && line <= self.end
     }
+}
+
+/// Keep the heading within 32 terminal columns, including the ellipsis.
+fn heading_summary(text: &str) -> String {
+    const MAX_WIDTH: usize = 32;
+    const ELLIPSIS: &str = "...";
+
+    let prefix_width = MAX_WIDTH - ELLIPSIS.width();
+    let mut prefix = String::new();
+    let mut width = 0;
+    // Use the renderer's graphemes so combining marks and joined emoji stay intact.
+    for grapheme in Span::raw(text).styled_graphemes(Style::default()) {
+        width += grapheme.symbol.width();
+        if width > MAX_WIDTH {
+            prefix.push_str(ELLIPSIS);
+            return prefix;
+        }
+        if width <= prefix_width {
+            prefix.push_str(grapheme.symbol);
+        }
+    }
+    text.to_owned()
 }
 
 /// Compute the range of lines that would be collapsed for a heading at the given line
@@ -63,18 +87,11 @@ pub fn compute_heading_range(heading_line: usize, doc: &Document) -> Option<Coll
 
     let line_count = end_line - heading_line;
 
-    // Truncate heading text for display (max 32 chars for heading content)
-    let display_text = if heading.text.len() > 32 {
-        format!("{}...", &heading.text[..29])
-    } else {
-        heading.text.clone()
-    };
-
     Some(CollapseRange {
         start: heading_line,
         end: end_line,
         level: Some(heading.level),
-        text: display_text,
+        text: heading_summary(&heading.text),
         line_count,
     })
 }
@@ -263,14 +280,38 @@ mod tests {
 
     #[test]
     fn test_heading_text_truncation() {
-        let long_heading =
-            "This is a very long heading that should be truncated for display purposes";
-        let content = format!("# {}\nContent\n", long_heading);
-        let doc = create_test_doc(&content);
+        for (heading, expected) in [
+            ("a".repeat(32), "a".repeat(32)),
+            ("a".repeat(33), format!("{}...", "a".repeat(29))),
+            ("😀".repeat(9), "😀".repeat(9)),
+            ("界".repeat(16), "界".repeat(16)),
+            ("界".repeat(17), format!("{}...", "界".repeat(14))),
+            ("e\u{301}".repeat(32), "e\u{301}".repeat(32)),
+            (
+                "e\u{301}".repeat(33),
+                format!("{}...", "e\u{301}".repeat(29)),
+            ),
+        ] {
+            let doc = create_test_doc(&format!("# {heading}\nContent\n"));
+            let range = compute_heading_range(0, &doc).unwrap();
+            assert_eq!(range.text, expected);
+            assert!(range.text.width() <= 32);
+        }
+    }
 
-        let range = compute_heading_range(0, &doc).unwrap();
-        assert!(range.text.len() <= 35); // 32 + "..."
-        assert!(range.text.ends_with("..."));
+    #[test]
+    fn test_collapse_all_unicode_headings() {
+        let emoji = "👩‍💻".repeat(17);
+        let title = "é".repeat(32);
+        let doc = create_test_doc(&format!("# {emoji}\nBody\n{title}\n===\nBody\n"));
+        let mut app = crate::App::new(mdx_core::Config::default(), doc, vec![]);
+        app.collapse_all_headings(None);
+
+        let pane = app.panes.focused_pane().unwrap();
+        let ranges = compute_all_collapsed_ranges(&pane.view.collapsed_headings, &app.doc);
+        assert_eq!(ranges.len(), 2);
+        assert_eq!(ranges[0].text, format!("{}...", "👩‍💻".repeat(14)));
+        assert_eq!(ranges[1].text, title);
     }
 
     #[test]

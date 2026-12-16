@@ -399,7 +399,7 @@ impl App {
         let diff_worker = {
             let worker = crate::diff_worker::DiffWorker::spawn();
             // Send initial diff request
-            if config.git.diff {
+            if config.git.diff && doc.rope.len_bytes() <= mdx_core::diff::MAX_DIFF_BYTES {
                 let current_text: String = doc.rope.chunks().collect();
                 worker.request_diff(crate::diff_worker::DiffRequest {
                     doc_id: 0,
@@ -629,7 +629,7 @@ impl App {
 
         // Request diff computation in background
         #[cfg(feature = "git")]
-        if self.config.git.diff {
+        if self.config.git.diff && self.doc.rope.len_bytes() <= mdx_core::diff::MAX_DIFF_BYTES {
             let current_text: String = self.doc.rope.chunks().collect();
             self.diff_worker
                 .request_diff(crate::diff_worker::DiffRequest {

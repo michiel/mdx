@@ -84,9 +84,11 @@ pub fn open_repo_for_path(_path: &Path) -> Result<Option<RepoContext>> {
     Ok(None)
 }
 
-/// Read file text from HEAD
+/// Read a bounded diff base from HEAD. None skips the diff, while an
+/// empty base marks a newly tracked file as added.
 #[cfg(feature = "git")]
 pub fn read_head_file_text(repo: &gix::Repository, rel_path: &Path) -> Result<Option<String>> {
+    use crate::diff::MAX_DIFF_BYTES;
     use bstr::ByteSlice;
 
     // Get HEAD reference
@@ -101,32 +103,48 @@ pub fn read_head_file_text(repo: &gix::Repository, rel_path: &Path) -> Result<Op
         Err(_) => return Ok(None), // Unborn HEAD or invalid
     };
 
-    // Get tree
-    let tree = match commit.tree() {
-        Ok(t) => t,
-        Err(_) => return Ok(None),
+    // Walk one component at a time. A directory in the worktree may have
+    // been a file in HEAD, so don't let path lookup load it as a subtree.
+    let Ok(mut id) = commit.tree_id() else {
+        return Ok(None);
     };
+    for component in rel_path.components() {
+        let Ok(header) = id.header() else {
+            return Ok(None);
+        };
+        if !header.kind().is_tree() {
+            return Ok(Some(String::new())); // New path in the index
+        }
+        if header.size() > MAX_DIFF_BYTES as u64 {
+            return Ok(None);
+        }
+        let Ok(tree) = repo.find_tree(id) else {
+            return Ok(None);
+        };
+        id = match tree.lookup_entry_by_path(component.as_os_str()) {
+            Ok(Some(entry)) => entry.id(),
+            Ok(None) => return Ok(Some(String::new())),
+            Err(_) => return Ok(None),
+        };
+    }
 
-    // Lookup entry by path (use Path directly, not BString)
-    let entry = match tree.lookup_entry_by_path(rel_path) {
-        Ok(Some(e)) => e,
-        Ok(None) => return Ok(Some(String::new())), // File not found
-        Err(_) => return Ok(Some(String::new())),   // File not in tree (new file)
+    // Check the uncompressed size before asking gix for the blob contents.
+    let Ok(header) = id.header() else {
+        return Ok(None);
     };
-
-    // Get the object
-    let object = match entry.object() {
-        Ok(obj) => obj,
-        Err(_) => return Ok(None),
+    if !header.kind().is_blob() || header.size() > MAX_DIFF_BYTES as u64 {
+        return Ok(None);
+    }
+    let Ok(blob) = repo.find_blob(id) else {
+        return Ok(None);
     };
+    if blob.data.len() as u64 != header.size() {
+        return Ok(None);
+    }
 
-    // Read blob data
-    let data = object.data.as_slice();
-
-    // Decode as UTF-8 (lossy)
-    let text = data.to_str_lossy().to_string();
-
-    Ok(Some(text))
+    // Replacement characters can expand a lossy UTF-8 conversion.
+    let text = blob.data.to_str_lossy();
+    Ok((text.len() <= MAX_DIFF_BYTES).then(|| text.into_owned()))
 }
 
 #[cfg(not(feature = "git"))]
@@ -145,4 +163,62 @@ pub fn get_base_text_gix(file_path: &Path) -> Result<Option<String>> {
 
     // Read file from HEAD
     read_head_file_text(&repo_ctx.repo, &repo_ctx.rel_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diff::{diff_gutter_from_text, DiffMark, MAX_DIFF_BYTES};
+    use gix::object::tree::EntryKind;
+
+    #[test]
+    fn diff_skips_oversized_head_but_keeps_normal_changes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let repo = gix::init(dir.path())?;
+        let mut tree = gix::objs::Tree::empty();
+        for (filename, oid) in [
+            ("large.md", repo.write_blob(vec![b'x'; MAX_DIFF_BYTES + 1])?),
+            ("lossy.md", repo.write_blob(vec![0xff; MAX_DIFF_BYTES / 2])?),
+            ("small.md", repo.write_blob("old\n")?),
+        ] {
+            tree.entries.push(gix::objs::tree::Entry {
+                mode: EntryKind::Blob.into(),
+                filename: filename.into(),
+                oid: oid.detach(),
+            });
+        }
+        let id = repo.write_object(tree)?;
+        let author = gix::actor::SignatureRef {
+            name: "Test".into(),
+            email: "test@example.com".into(),
+            time: "1000000000 +0000",
+        };
+        repo.commit_as(author, author, "HEAD", "base", id, None::<gix::ObjectId>)?;
+        repo.index_from_tree(&id)?.write(Default::default())?;
+
+        let large_path = dir.path().join("large.md");
+        let small_path = dir.path().join("small.md");
+        let current = "new\n";
+        std::fs::write(&large_path, current)?;
+        std::fs::write(&small_path, current)?;
+
+        let base = get_base_text_gix(&small_path)?.expect("tracked base");
+        assert_eq!(base, "old\n");
+        assert_eq!(
+            diff_gutter_from_text(&base, current).get(0),
+            DiffMark::Modified
+        );
+        let mut ctx = open_repo_for_path(&large_path)?.expect("tracked large base");
+        // gix returns buffers for loaded objects to this repository's free list.
+        ctx.repo.set_freelist(Some(Vec::new()));
+        assert!(read_head_file_text(&ctx.repo, &ctx.rel_path)?.is_none());
+        assert_eq!(
+            read_head_file_text(&ctx.repo, Path::new("large.md/new.md"))?,
+            Some(String::new())
+        );
+        let buffers = ctx.repo.set_freelist(None).unwrap();
+        assert!(buffers.iter().all(|buf| buf.capacity() <= MAX_DIFF_BYTES));
+        assert!(read_head_file_text(&repo, Path::new("lossy.md"))?.is_none());
+        Ok(())
+    }
 }
